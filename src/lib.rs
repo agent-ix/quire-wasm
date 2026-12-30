@@ -4,8 +4,8 @@
 //! `quire-rs` engine so spec-editor's live preview can call into the
 //! same engine that powers `quire-cli` and the Python reference parser.
 //!
-//! The render/templating feature was removed from `quire-rs`
-//! (commit `e0811a8`); there is no `render`/`renderFromBlob` export.
+//! The render/templating feature was removed from `quire-rs`;
+//! there is no `render`/`renderFromBlob` export.
 //!
 //! ## Two shapes
 //!
@@ -25,7 +25,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::Serialize;
+use serde::ser::{Error as _, Serialize, Serializer};
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
 
@@ -63,8 +63,42 @@ fn data_from_js(data: JsValue) -> Result<Value, JsError> {
         .map_err(|e| JsError::new(&format!("invalid data payload: {e}")))
 }
 
+/// Serializes a [`Value`] with plain numbers. The engine builds `serde_json`
+/// with `arbitrary_precision`, under which `Value`'s own `Serialize` hands a
+/// non-`serde_json` serializer each number as a private one-key struct.
+struct Plain<'a>(&'a Value);
+
+impl Serialize for Plain<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self.0 {
+            Value::Null => serializer.serialize_unit(),
+            Value::Bool(b) => serializer.serialize_bool(*b),
+            Value::Number(n) => {
+                if let Some(i) = n.as_i64() {
+                    serializer.serialize_i64(i)
+                } else if let Some(u) = n.as_u64() {
+                    serializer.serialize_u64(u)
+                } else {
+                    // What is left is a float, or an integer beyond 64 bits,
+                    // which `as_f64` would round.
+                    let float_syntax = n.to_string().contains(['.', 'e', 'E']);
+                    match n.as_f64() {
+                        Some(f) if float_syntax => serializer.serialize_f64(f),
+                        _ => Err(S::Error::custom(format!(
+                            "{n} can't be represented as a JavaScript number"
+                        ))),
+                    }
+                }
+            }
+            Value::String(s) => serializer.serialize_str(s),
+            Value::Array(items) => serializer.collect_seq(items.iter().map(Plain)),
+            Value::Object(map) => serializer.collect_map(map.iter().map(|(k, v)| (k, Plain(v)))),
+        }
+    }
+}
+
 fn value_to_js(value: &Value) -> Result<JsValue, JsError> {
-    value
+    Plain(value)
         .serialize(&serde_wasm_bindgen::Serializer::json_compatible())
         .map_err(|e| JsError::new(&format!("serialization failed: {e}")))
 }
@@ -170,6 +204,7 @@ pub fn validate_from_blob(
 ///   "artifactId": "artifact-or-null",
 ///   "relPath": "spec/FR-001.md",
 ///   "repoName": "repo",
+///   "org": "owning-organization",
 ///   "markdown": "---\n...",
 ///   "objectTypes": [{ "name": "domain", "schema": { "type": "object" } }]
 /// }

@@ -2,7 +2,7 @@
 name = "quire-wasm"
 version = "0.3.0"
 edition = "2021"
-rust-version = "1.75"
+rust-version = "1.98.1"
 description = "WebAssembly bindings for quire-rs (parse, extract, validate) — powers spec-editor live preview."
 authors = ["Agent IX <kreneskyp@gmail.com>"]
 license = "AGPL-3.0-or-later"
@@ -22,11 +22,9 @@ path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# Retains the Filament extraction API from the legacy source revision.
-# Cargo.lock records its resolved dependency graph. The default feature set excludes
-# pyo3 (see quire-rs Cargo.toml `default = []`), so the wasm cdylib
-# compiles without bringing in libpython.
-quire-rs = { git = "https://github.com/agent-ix/quire-rs", rev = "6654bb876e6662a08f1cb7d71a2b8fb7db2c1258", default-features = false, features = ["wasm"] }
+# `default-features = false` leaves out filesystem `$ref` resolution and the
+# tree-sitter symbol adapters, neither of which builds for wasm.
+quire-rs = { git = "https://github.com/agent-ix/quire-rs", tag = "v0.75.0", default-features = false, features = ["wasm"] }
 
 wasm-bindgen = "0.2"
 serde-wasm-bindgen = "0.6"

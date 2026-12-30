@@ -16,7 +16,7 @@ canonical parse/extract/validate pipeline so the editor agrees
 byte-for-byte with the `quire` CLI and the Python reference parser.
 
 > **No render surface.** The render/templating feature was removed from
-> `quire-rs` (commit `e0811a8`). There is no `render` or `renderFromBlob`
+> `quire-rs`. There is no `render` or `renderFromBlob`
 > export; the module blob is `{ manifest, schemas }` (no `templates`).
 
 ## Public surface
@@ -40,6 +40,17 @@ const moduleBlob = {
 const recs = extractFromBlob("FR", moduleBlob, md);
 validateFromBlob("FR", moduleBlob, { id: "FR-001", /* ... */ });
 ```
+
+An archetype loads only when `schemas` holds every module file it names,
+including its `data_schema` and the schemas that one references; otherwise
+the call throws `unknown archetype`.
+
+Numbers in returned objects are JavaScript numbers. An integer outside the
+safe range throws.
+
+`extractFilamentCore(request)` (aliases `extractCoreData`,
+`extractCoreDataFromMarkdown`) requires `org`, the organization that owns the
+repository, to qualify `ix://` refs.
 
 ### Two shapes
 

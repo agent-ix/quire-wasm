@@ -12,6 +12,12 @@ allow = [
     "Unicode-3.0",
     "Zlib",
 ]
+# Both arrive with quire-rs, which carries the same two exceptions:
+# `borrow-or-share` (via `jsonschema`) and `winx` (via `cap-std`, Windows only).
+exceptions = [
+    { allow = ["MIT-0"], crate = "borrow-or-share" },
+    { allow = ["Apache-2.0 WITH LLVM-exception"], crate = "winx" },
+]
 confidence-threshold = 0.9
 
 [bans]
