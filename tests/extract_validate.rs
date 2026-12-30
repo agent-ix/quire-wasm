@@ -1,8 +1,8 @@
 //! WASM parity tests: parseDocument / extractFromBlob / validateFromBlob
 //! against the canonical quire-rs engine.
 //!
-//! The render/templating feature was removed from quire-rs (commit
-//! `e0811a8`), so there is no `render`/`renderFromBlob` surface to test.
+//! The render/templating feature was removed from quire-rs, so there is no
+//! `render`/`renderFromBlob` surface to test.
 //! The module blob is now `{ manifest, schemas }` (no templates map),
 //! matching the render-free `Registry::from_inline_parts(manifest,
 //! schemas)` signature.
@@ -22,32 +22,49 @@ use wasm_bindgen_test::*;
 // any FS syscall at runtime — proving the FR-013 wasm amendment.
 const ISO_MANIFEST: &str =
     include_str!("../../spec-artifacts-iso/spec_artifacts_iso/manifest.yaml");
-const ISO_FR_SCHEMA: &str =
-    include_str!("../../spec-artifacts-iso/spec_artifacts_iso/schemas/fr-frontmatter.schema.json");
-const ISO_IT_SCHEMA: &str =
-    include_str!("../../spec-artifacts-iso/spec_artifacts_iso/schemas/it-frontmatter.schema.json");
-const ISO_NFR_SCHEMA: &str =
-    include_str!("../../spec-artifacts-iso/spec_artifacts_iso/schemas/nfr-frontmatter.schema.json");
-const ISO_STR_SCHEMA: &str =
-    include_str!("../../spec-artifacts-iso/spec_artifacts_iso/schemas/str-frontmatter.schema.json");
-const ISO_TC_SCHEMA: &str =
-    include_str!("../../spec-artifacts-iso/spec_artifacts_iso/schemas/tc-frontmatter.schema.json");
-const ISO_US_SCHEMA: &str =
-    include_str!("../../spec-artifacts-iso/spec_artifacts_iso/schemas/us-frontmatter.schema.json");
+/// `(blob key, contents)` for each named file of the ISO module's `schemas/`.
+macro_rules! iso_schemas {
+    ($($file:literal),+ $(,)?) => {
+        [$((
+            concat!("schemas/", $file),
+            include_str!(concat!("../../spec-artifacts-iso/spec_artifacts_iso/schemas/", $file)),
+        )),+]
+    };
+}
 
-/// Build the render-free ISO module blob: `{ manifest, schemas }`.
+/// Build the render-free ISO module blob: `{ manifest, schemas }`. The FR
+/// archetype loads only when its frontmatter schema, its data schema and every
+/// schema those reference are in the blob.
 fn iso_blob() -> JsValue {
     use serde::Serialize as _;
+    let schemas: std::collections::BTreeMap<&str, &str> = iso_schemas![
+        "fr-frontmatter.schema.json",
+        "AcceptanceCriterion.json",
+        "AcceptanceCriterionId.json",
+        "ArtifactStatus.json",
+        "Cardinality.json",
+        "Constraint.json",
+        "ConstraintId.json",
+        "EdgeVerb.json",
+        "ExternalSource.json",
+        "FR.json",
+        "FRId.json",
+        "IxTarget.json",
+        "LineNumber.json",
+        "NonEmptyText.json",
+        "ObjectTypeName.json",
+        "Provenance.json",
+        "Relationship.json",
+        "Rfc3339Timestamp.json",
+        "Section.json",
+        "Sha256Digest.json",
+        "TestCaseRef.json",
+        "Verification.json",
+    ]
+    .into();
     let blob = json!({
         "manifest": ISO_MANIFEST,
-        "schemas": {
-            "schemas/fr-frontmatter.schema.json": ISO_FR_SCHEMA,
-            "schemas/it-frontmatter.schema.json": ISO_IT_SCHEMA,
-            "schemas/nfr-frontmatter.schema.json": ISO_NFR_SCHEMA,
-            "schemas/str-frontmatter.schema.json": ISO_STR_SCHEMA,
-            "schemas/tc-frontmatter.schema.json": ISO_TC_SCHEMA,
-            "schemas/us-frontmatter.schema.json": ISO_US_SCHEMA,
-        }
+        "schemas": schemas,
     });
     blob.serialize(&serializer()).expect("blob to JsValue")
 }
@@ -145,6 +162,7 @@ fn parse_document_roundtrip() {
 
 #[wasm_bindgen_test]
 fn extract_filament_core_returns_core_data_shape() {
+    // FR-005-AC-1: refs are qualified with the request's organization.
     use serde::Serialize as _;
     let request = json!({
         "projectId": "project",
@@ -152,6 +170,7 @@ fn extract_filament_core_returns_core_data_shape() {
         "artifactId": "artifact-domain",
         "relPath": "spec/Domain.md",
         "repoName": "filament-ide",
+        "org": "agent-ix",
         "markdown": "---\nid: DOM-001\ntitle: Payments\ntype: FR\nobject: domain\ndepends_on:\n  - ix://agent-ix/filament-ide/FR-001\n---\n\n# Payments\n",
         "objectTypes": [{
             "name": "domain",
@@ -177,4 +196,46 @@ fn extract_filament_core_returns_core_data_shape() {
         value["edges"][0]["targetRef"],
         "ix://agent-ix/filament-ide/FR-001"
     );
+}
+
+/// Read `value[key][..]` as the JS values a caller sees, without a serde
+/// round trip that would hide the runtime type.
+fn get(value: &JsValue, path: &[&str]) -> JsValue {
+    path.iter().fold(value.clone(), |v, key| {
+        js_sys::Reflect::get(&v, &JsValue::from_str(key)).expect("property")
+    })
+}
+
+#[wasm_bindgen_test]
+fn output_numbers_are_js_numbers() {
+    // FR-002-AC-4: frontmatter and section numbers arrive as JS numbers.
+    let md = "---\nid: FR-099\npriority: 3\nratio: 1.5\n---\n\n# Heading\n";
+    let out = quire_wasm::parse_document(md).expect("parse ok");
+    assert_eq!(get(&out, &["frontmatter", "priority"]).as_f64(), Some(3.0));
+    assert_eq!(get(&out, &["frontmatter", "ratio"]).as_f64(), Some(1.5));
+    assert_eq!(get(&out, &["sections", "0", "level"]).as_f64(), Some(1.0));
+}
+
+#[wasm_bindgen_test]
+fn unsafe_integer_throws() {
+    // FR-002-AC-4: an integer JavaScript cannot hold exactly is refused.
+    let md = "---\nbig: 9007199254740993\n---\n";
+    assert!(quire_wasm::parse_document(md).is_err());
+}
+
+#[wasm_bindgen_test]
+fn extract_filament_core_requires_org() {
+    // FR-005-AC-2: the binding supplies no default organization.
+    use serde::Serialize as _;
+    let request = json!({
+        "projectId": "project",
+        "documentId": "doc",
+        "relPath": "spec/FR-001.md",
+        "repoName": "repo",
+        "markdown": "# Body\n"
+    });
+    let js_request: JsValue = request.serialize(&serializer()).unwrap();
+    let err = quire_wasm::extract_filament_core(js_request).expect_err("org is required");
+    let message = get(&err.into(), &["message"]).as_string().unwrap();
+    assert!(message.contains("`org`"), "{message}");
 }
