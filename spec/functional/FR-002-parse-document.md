@@ -20,6 +20,7 @@ per-keystroke structural validation.
 | FR-002-AC-1 | `parseDocument("# Heading\n\nbody")` returns an object with a `sections` array. | Test |
 | FR-002-AC-2 | Parse output is structurally equal to `serde_json::to_value(quire_rs::parse_document(text))`. | Test |
 | FR-002-AC-3 | Function performs no filesystem access (works in `--target web` without a WASI shim). | Test |
+| FR-002-AC-4 | Every number in a returned object is a JavaScript number; an integer outside the safe range throws `JsError`. This holds for every export that returns an object. | Test |
 
 ## Dependencies
 
