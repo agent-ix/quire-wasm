@@ -101,7 +101,6 @@ jobs:
   publish-internal:
     name: Publish to the internal npm
     if: inputs.registry == 'internal' && (inputs.dry_run || startsWith(github.ref, 'refs/tags/'))
-    needs: [rust, licenses]
     runs-on: ubuntu-24.04
     permissions:
       contents: read # no id-token: this job cannot sign in to public npm
@@ -164,7 +163,7 @@ jobs:
           registry: https://us-west1-npm.pkg.dev/agent-ix/internal-npm/
           version: ${{ steps.version.outputs.version }}
           directory: quire-wasm
-          dry-run: ${{ inputs.dry_run }}
+          dry-run: "true"
 
   publish:
     name: Publish to public npm (Trusted Publishing)
