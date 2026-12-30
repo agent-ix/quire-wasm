@@ -161,7 +161,8 @@ jobs:
         uses: agent-ix/nodejs-actions/internal-npm/publish@main
         with:
           gcp-key: ${{ secrets.GCP_PYPI_KEY }}
-          registry: https://us-west1-npm.pkg.dev/agent-ix/internal-npm/
+          registry: ${{ vars.INTERNAL_NPM_REGISTRY }}
+          scope: ${{ vars.INTERNAL_NPM_SCOPE }}
           version: ${{ steps.version.outputs.version }}
           directory: quire-wasm
           dry-run: ${{ inputs.dry_run }}
