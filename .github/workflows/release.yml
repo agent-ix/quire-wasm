@@ -1,12 +1,26 @@
 name: Release
 
-# Publishing pipeline: runs the rust + licenses gate then publishes to public npm
-# via OIDC Trusted Publishing. Wired to tag pushes only. The sibling ci.yml runs
-# the same checks WITHOUT publishing on pull_request / push:main. Publishing only
-# ever happens from this release.yml (which is what npm Trusted Publishing matches).
+# Publishing pipeline: runs the rust + licenses gate, then publishes to the
+# internal npm, or to public npm via OIDC Trusted Publishing when npmjs is picked
+# for that run. Started by hand on a vX.Y.Z tag; on any other ref it publishes
+# nothing. The sibling ci.yml runs the same checks without publishing. Publishing
+# only ever happens from this release.yml (which is what npm Trusted Publishing
+# matches).
 
 on:
   workflow_dispatch:
+    inputs:
+      registry:
+        description: "Where to publish. npmjs is public and can't be undone"
+        type: choice
+        options:
+          - internal
+          - npmjs
+        default: internal
+      dry_run:
+        description: "Internal only: check access and pack, but publish nothing. Works on any ref"
+        type: boolean
+        default: false
 
 jobs:
   rust:
@@ -84,11 +98,79 @@ jobs:
         working-directory: quire-wasm
         run: cargo deny check licenses
 
+  publish-internal:
+    name: Publish to the internal npm
+    if: inputs.registry == 'internal' && (inputs.dry_run || startsWith(github.ref, 'refs/tags/'))
+    needs: [rust, licenses]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # no id-token: this job cannot sign in to public npm
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: quire-wasm
+          persist-credentials: false
+
+      - name: Authenticate cargo git fetch (private quire-rs)
+        run: git config --global url."https://x-access-token:${{ secrets.REGISTRY_TOKEN }}@github.com/".insteadOf "https://github.com/"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: quire-wasm
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      - name: Build wasm package
+        working-directory: quire-wasm
+        run: wasm-pack build --target web --release
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # See the npmjs job: npm honors pkg/.gitignore and would ship no wasm.
+      - name: Ungitignore wasm artifacts
+        working-directory: quire-wasm
+        run: rm -f pkg/.gitignore
+
+      - name: Resolve version
+        id: version
+        working-directory: quire-wasm
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            VERSION="$GITHUB_REF_NAME"
+          else
+            VERSION=$(jq -r .version package.json)
+          fi
+          echo "version=${VERSION#v}" >> "$GITHUB_OUTPUT"
+
+      # Last, so that no build script runs while the token exists.
+      - name: Publish to the internal npm
+        uses: agent-ix/nodejs-actions/internal-npm/publish@main
+        with:
+          gcp-key: ${{ secrets.GCP_PYPI_KEY }}
+          registry: https://us-west1-npm.pkg.dev/agent-ix/internal-npm/
+          version: ${{ steps.version.outputs.version }}
+          directory: quire-wasm
+          dry-run: ${{ inputs.dry_run }}
+
   publish:
     name: Publish to public npm (Trusted Publishing)
-    # Publishes only on tag pushes; a workflow_dispatch run builds but skips publish.
+    # Publishes only on a tag, and only when npmjs is picked.
     # Tokenless OIDC — needs no NPM token, just id-token: write.
-    if: startsWith(github.ref, 'refs/tags/')
+    if: inputs.registry == 'npmjs' && startsWith(github.ref, 'refs/tags/')
     needs: [rust, licenses]
     runs-on: ubuntu-24.04
     permissions:
