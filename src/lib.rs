@@ -78,10 +78,16 @@ impl Serialize for Plain<'_> {
                     serializer.serialize_i64(i)
                 } else if let Some(u) = n.as_u64() {
                     serializer.serialize_u64(u)
-                } else if let Some(f) = n.as_f64() {
-                    serializer.serialize_f64(f)
                 } else {
-                    Err(S::Error::custom(format!("number {n} is out of range")))
+                    // What is left is a float, or an integer beyond 64 bits,
+                    // which `as_f64` would round.
+                    let float_syntax = n.to_string().contains(['.', 'e', 'E']);
+                    match n.as_f64() {
+                        Some(f) if float_syntax => serializer.serialize_f64(f),
+                        _ => Err(S::Error::custom(format!(
+                            "{n} can't be represented as a JavaScript number"
+                        ))),
+                    }
                 }
             }
             Value::String(s) => serializer.serialize_str(s),
@@ -198,6 +204,7 @@ pub fn validate_from_blob(
 ///   "artifactId": "artifact-or-null",
 ///   "relPath": "spec/FR-001.md",
 ///   "repoName": "repo",
+///   "org": "owning-organization",
 ///   "markdown": "---\n...",
 ///   "objectTypes": [{ "name": "domain", "schema": { "type": "object" } }]
 /// }

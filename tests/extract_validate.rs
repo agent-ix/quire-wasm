@@ -170,8 +170,8 @@ fn extract_filament_core_returns_core_data_shape() {
         "artifactId": "artifact-domain",
         "relPath": "spec/Domain.md",
         "repoName": "filament-ide",
-        "org": "agent-ix",
-        "markdown": "---\nid: DOM-001\ntitle: Payments\ntype: FR\nobject: domain\ndepends_on:\n  - ix://agent-ix/filament-ide/FR-001\n---\n\n# Payments\n",
+        "org": "acme",
+        "markdown": "---\nid: DOM-001\ntitle: Payments\ntype: FR\nobject: domain\ndepends_on:\n  - FR-001\n---\n\n# Payments\n",
         "objectTypes": [{
             "name": "domain",
             "schema": {"type": "object", "additionalProperties": true},
@@ -188,13 +188,10 @@ fn extract_filament_core_returns_core_data_shape() {
     assert_eq!(value["artifactId"], "artifact-domain");
     assert_eq!(value["objectTypes"][0]["name"], "domain");
     assert_eq!(value["nodes"][0]["objectType"], "domain");
-    assert_eq!(
-        value["nodes"][0]["ref"],
-        "ix://agent-ix/filament-ide/Domain"
-    );
+    assert_eq!(value["nodes"][0]["ref"], "ix://acme/filament-ide/Domain");
     assert_eq!(
         value["edges"][0]["targetRef"],
-        "ix://agent-ix/filament-ide/FR-001"
+        "ix://acme/filament-ide/FR-001"
     );
 }
 
@@ -219,8 +216,16 @@ fn output_numbers_are_js_numbers() {
 #[wasm_bindgen_test]
 fn unsafe_integer_throws() {
     // FR-002-AC-4: an integer JavaScript cannot hold exactly is refused.
-    let md = "---\nbig: 9007199254740993\n---\n";
-    assert!(quire_wasm::parse_document(md).is_err());
+    // The last two are beyond 64 bits, one of each sign.
+    for big in [
+        "9007199254740993",
+        "-9007199254740993",
+        "18446744073709551616",
+        "-9223372036854775809",
+    ] {
+        let md = format!("---\nbig: {big}\n---\n");
+        assert!(quire_wasm::parse_document(&md).is_err(), "{big}");
+    }
 }
 
 #[wasm_bindgen_test]
